@@ -3,9 +3,9 @@
 Lightweight Wayland wallpaper selector with `wofi`, camera RAW preview caching, and `awww` / `swaybg` backends.
 
 ## Usage
-- `wl-wall menu` — open the `wofi` picker
-- `wl-wall random` — pick a random wallpaper
-- `wl-wall last` — restore the last selected wallpaper
+- `wl-wall menu`: open the `wofi` picker
+- `wl-wall random`: pick a random wallpaper
+- `wl-wall last`: restore the last selected wallpaper
 
 ## Supported Formats
 - **Standard:** `.jpg`, `.jpeg`, `.png`, `.webp`
