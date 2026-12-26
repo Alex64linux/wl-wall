@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/wl-wall/config.conf"
+CACHE_ROOT="${XDG_CACHE_HOME:-$HOME/.cache}/wl-wall"
+CR2_CACHE_DIR="$CACHE_ROOT/cr2"
+STATE_FILE="$CACHE_ROOT/last_wallpaper"
+
+WALL_DIR="$HOME/Pictures/wallpaper"
+MAX_DEPTH=2
+TRANSITION_TYPE="none"
+RESIZE_MODE="crop"
+FILTER_MODE="Lanczos3"
+
+if [ -f "$CONFIG_FILE" ]; then
+  # shellcheck disable=SC1090
+  source "$CONFIG_FILE"
+fi
+
+WALL_DIR="${WALL_DIR/#\~/$HOME}"
+mkdir -p "$CR2_CACHE_DIR"
+chmod 700 "$CACHE_ROOT" "$CR2_CACHE_DIR" 2>/dev/null || true
+
+find_bin() {
+  local candidate="$1"
+  local fallback="$2"
+  if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+    printf '%s\n' "$candidate"
+    return 0
+  fi
+  command -v "$fallback" 2>/dev/null || true
+}
+
+AWWW_BIN=$(find_bin "${AWWW_BIN:-}" "awww")
+AWWW_DAEMON=$(find_bin "${AWWW_DAEMON:-}" "awww-daemon")
+
+collect_files() {
+  local -n out_ref="$1"
+  mapfile -d '' -t out_ref < <(
+    find "$WALL_DIR" -maxdepth "$MAX_DEPTH" -type f \( \
+      -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.png" -o -iname "*.webp" -o -iname "*.cr2" \
+    \) -print0 2>/dev/null | sort -z
+  )
+}
+
+resolve_cr2() {
+  local src="$1"
+  local base name cached
+  base=$(basename "$src")
+  name="${base%.*}"
+  cached="$CR2_CACHE_DIR/${name}.jpg"
+
+  if [ ! -s "$cached" ] || [ "$src" -nt "$cached" ]; then
+    rm -f "$cached"
+
+    if command -v exiftool >/dev/null 2>&1; then
+      exiftool -b -PreviewImage "$src" > "$cached" 2>/dev/null || true
+      [ ! -s "$cached" ] && exiftool -b -JpgFromRaw "$src" > "$cached" 2>/dev/null || true
+    fi
+
+    if [ ! -s "$cached" ] && command -v python3 >/dev/null 2>&1; then
+      python3 - "$src" "$cached" << 'PYEOF' 2>/dev/null || true
+import sys
+
+src, dst = sys.argv[1], sys.argv[2]
+with open(src, "rb") as f:
+    data = f.read()
+
+best = b""
+idx = 0
+while True:
+    start = data.find(b"\xff\xd8\xff", idx)
+    if start == -1:
+        break
+    end = data.find(b"\xff\xd9", start + 3)
+    if end == -1:
+        break
+    chunk = data[start:end + 2]
+    if len(chunk) > len(best):
+        best = chunk
+    idx = end + 2
+
+if best:
+    with open(dst, "wb") as out:
+        out.write(best)
+PYEOF
+    fi
+
+    if [ ! -s "$cached" ] && command -v ffmpeg >/dev/null 2>&1; then
+      ffmpeg -y -i "$src" -q:v 2 "$cached" >/dev/null 2>&1 || true
+    fi
+  fi
+
+  if [ -s "$cached" ]; then
+    printf '%s\n' "$cached"
+  else
+    printf '%s\n' "$src"
+  fi
+}
+
+apply_wallpaper() {
+  local selected="$1"
+  local target="$selected"
+
+  if [[ "$selected" =~ \.(cr2|CR2)$ ]]; then
+    target=$(resolve_cr2 "$selected")
+  fi
+
+  printf '%s\n' "$selected" > "$STATE_FILE"
+
+  if [ -n "$AWWW_BIN" ] && [ -n "$AWWW_DAEMON" ]; then
+    pkill -x swaybg 2>/dev/null || true
+    if ! pgrep -x awww-daemon >/dev/null 2>&1; then
+      setsid "$AWWW_DAEMON" >/dev/null 2>&1 < /dev/null &
+      sleep 0.2
+    fi
+    setsid "$AWWW_BIN" img "$target" \
+      --resize "$RESIZE_MODE" \
+      --filter "$FILTER_MODE" \
+      --transition-type "$TRANSITION_TYPE" \
+      --transition-step 255 >/dev/null 2>&1 < /dev/null &
+  elif command -v swaybg >/dev/null 2>&1; then
+    pkill -x swaybg 2>/dev/null || true
+    setsid swaybg -i "$target" -m fill >/dev/null 2>&1 < /dev/null &
+  else
+    echo "wl-wall: neither awww nor swaybg found in PATH" >&2
+    exit 1
+  fi
+}
+
+MODE="${1:-menu}"
+FILES=()
+collect_files FILES
+
+if [ "${#FILES[@]}" -eq 0 ]; then
+  if command -v wofi >/dev/null 2>&1; then
+    wofi --dmenu --prompt "Nessuna immagine in $WALL_DIR" < /dev/null >/dev/null || true
+  fi
+  exit 0
+fi
+
+case "$MODE" in
+  last)
+    if [ -s "$STATE_FILE" ]; then
+      LAST=$(<"$STATE_FILE")
+      if [ -f "$LAST" ]; then
+        apply_wallpaper "$LAST"
+        exit 0
+      fi
+    fi
+    apply_wallpaper "${FILES[0]}"
+    ;;
+  random)
+    IDX=$((RANDOM % ${#FILES[@]}))
+    apply_wallpaper "${FILES[$IDX]}"
+    ;;
+  menu)
+    NAMES=()
+    for f in "${FILES[@]}"; do
+      NAMES+=("$(basename "$f")")
+    done
+    CHOICE=$(printf '%s\n' "${NAMES[@]}" | wofi --dmenu --prompt "Scegli sfondo")
+    [ -z "$CHOICE" ] && exit 0
+    for f in "${FILES[@]}"; do
+      if [ "$(basename "$f")" = "$CHOICE" ]; then
+        apply_wallpaper "$f"
+        exit 0
+      fi
+    done
+    ;;
+  *)
+    echo "Usage: wl-wall [menu|random|last]" >&2
+    exit 1
+    ;;
+esac

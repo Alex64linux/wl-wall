@@ -1,0 +1,5 @@
+WALL_DIR="$HOME/Pictures/wallpaper"
+MAX_DEPTH=2
+TRANSITION_TYPE="none"
+RESIZE_MODE="crop"
+FILTER_MODE="Lanczos3"
