@@ -32,6 +32,8 @@ Edit `~/.config/wl-wall/config.conf`:
     RESIZE_MODE="crop"
     FILTER_MODE="Lanczos3"
 
-## Sway Keybinding
+## Keybinding
 
-    bindsym $mod+b exec wl-wall menu
+Bind a shortcut in your Wayland compositor config to run:
+
+    wl-wall menu
