@@ -3,7 +3,7 @@ set -euo pipefail
 
 CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/wl-wall/config.conf"
 CACHE_ROOT="${XDG_CACHE_HOME:-$HOME/.cache}/wl-wall"
-CR2_CACHE_DIR="$CACHE_ROOT/cr2"
+RAW_CACHE_DIR="$CACHE_ROOT/raw"
 STATE_FILE="$CACHE_ROOT/last_wallpaper"
 
 WALL_DIR="$HOME/Pictures/wallpaper"
@@ -18,8 +18,8 @@ if [ -f "$CONFIG_FILE" ]; then
 fi
 
 WALL_DIR="${WALL_DIR/#\~/$HOME}"
-mkdir -p "$CR2_CACHE_DIR"
-chmod 700 "$CACHE_ROOT" "$CR2_CACHE_DIR" 2>/dev/null || true
+mkdir -p "$RAW_CACHE_DIR"
+chmod 700 "$CACHE_ROOT" "$RAW_CACHE_DIR" 2>/dev/null || true
 
 find_bin() {
   local candidate="$1"
@@ -38,17 +38,21 @@ collect_files() {
   local -n out_ref="$1"
   mapfile -d '' -t out_ref < <(
     find "$WALL_DIR" -maxdepth "$MAX_DEPTH" -type f \( \
-      -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.png" -o -iname "*.webp" -o -iname "*.cr2" \
+      -iname "*.jpg" -o -iname "*.jpeg" -o -iname "*.png" -o -iname "*.webp" \
+      -o -iname "*.cr2" -o -iname "*.cr3" -o -iname "*.crw" \
+      -o -iname "*.nef" -o -iname "*.nrw" -o -iname "*.arw" \
+      -o -iname "*.raf" -o -iname "*.dng" -o -iname "*.orf" \
+      -o -iname "*.rw2" -o -iname "*.pef" -o -iname "*.raw" \
     \) -print0 2>/dev/null | sort -z
   )
 }
 
-resolve_cr2() {
+resolve_raw() {
   local src="$1"
   local base name cached
   base=$(basename "$src")
   name="${base%.*}"
-  cached="$CR2_CACHE_DIR/${name}.jpg"
+  cached="$RAW_CACHE_DIR/${name}.jpg"
 
   if [ ! -s "$cached" ] || [ "$src" -nt "$cached" ]; then
     rm -f "$cached"
@@ -102,8 +106,8 @@ apply_wallpaper() {
   local selected="$1"
   local target="$selected"
 
-  if [[ "$selected" =~ \.(cr2|CR2)$ ]]; then
-    target=$(resolve_cr2 "$selected")
+  if [[ "${selected,,}" =~ \.(cr2|cr3|crw|nef|nrw|arw|raf|dng|orf|rw2|pef|raw)$ ]]; then
+    target=$(resolve_raw "$selected")
   fi
 
   printf '%s\n' "$selected" > "$STATE_FILE"
